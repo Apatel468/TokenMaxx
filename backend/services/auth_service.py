@@ -119,15 +119,27 @@ def authenticate_user(db: Session, email: str, password: str) -> User:
     return user
 
 
+def configured_admin_email() -> str:
+    """Normalized ADMIN_EMAIL, or empty when unset."""
+    return os.getenv("ADMIN_EMAIL", "").strip().lower()
+
+
+def is_configured_admin(email: str) -> bool:
+    """True when this email is the configured admin account."""
+    admin_email = configured_admin_email()
+    return bool(admin_email) and email.strip().lower() == admin_email
+
+
 def ensure_seed_admin(db: Session) -> None:
     """
-    Create the first admin from ADMIN_EMAIL + ADMIN_PASSWORD in .env (optional).
+    Promote or create the admin from ADMIN_EMAIL in .env (optional).
 
-    Only runs when those env vars are set and no user exists with that email.
+    An existing account with that email is promoted to admin even when
+    ADMIN_PASSWORD is unset. The password is only used to create the account
+    at startup when it does not exist yet.
     """
-    admin_email = os.getenv("ADMIN_EMAIL", "").strip().lower()
-    admin_password = os.getenv("ADMIN_PASSWORD", "").strip()
-    if not admin_email or not admin_password:
+    admin_email = configured_admin_email()
+    if not admin_email:
         return
 
     existing = db.query(User).filter(User.email == admin_email).first()
@@ -135,6 +147,10 @@ def ensure_seed_admin(db: Session) -> None:
         if existing.role != "admin":
             existing.role = "admin"
             db.commit()
+        return
+
+    admin_password = os.getenv("ADMIN_PASSWORD", "").strip()
+    if not admin_password:
         return
 
     db.add(

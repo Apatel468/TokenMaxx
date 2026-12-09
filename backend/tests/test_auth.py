@@ -20,6 +20,48 @@ def test_signup_creates_user_and_returns_jwt(client):
     assert body["user"]["role"] == "user"
 
 
+def test_signup_configured_admin_email_gets_admin_role(client, monkeypatch):
+    # ADMIN_EMAIL is created as admin; every other signup stays a regular user.
+    monkeypatch.setenv("ADMIN_EMAIL", "owner@example.com")
+
+    admin = client.post(
+        "/auth/signup",
+        json={"email": "Owner@example.com", "password": "securepass1"},
+    )
+    regular = client.post(
+        "/auth/signup",
+        json={"email": "teammate@example.com", "password": "securepass1"},
+    )
+
+    assert admin.status_code == 200
+    assert admin.json()["user"]["role"] == "admin"
+    assert admin.json()["user"]["email"] == "owner@example.com"
+    assert regular.status_code == 200
+    assert regular.json()["user"]["role"] == "user"
+
+
+def test_startup_promotes_existing_account_for_admin_email(client, test_db, monkeypatch):
+    # An account created before ADMIN_EMAIL is set is promoted on startup.
+    monkeypatch.setenv("ADMIN_EMAIL", "")
+    created = client.post(
+        "/auth/signup",
+        json={"email": "owner@example.com", "password": "securepass1"},
+    )
+    assert created.status_code == 200
+    assert created.json()["user"]["role"] == "user"
+
+    monkeypatch.setenv("ADMIN_EMAIL", "owner@example.com")
+    from services.auth_service import ensure_seed_admin
+
+    ensure_seed_admin(test_db)
+    test_db.expire_all()
+
+    from database import User
+
+    user = test_db.query(User).filter(User.email == "owner@example.com").one()
+    assert user.role == "admin"
+
+
 def test_signup_rejects_duplicate_email(client):
     # Signing up twice with the same email must fail with 400.
     payload = {"email": "dup@example.com", "password": "securepass1"}
