@@ -1,7 +1,7 @@
 """
 Auth router — signup, login, logout, and current-user profile.
 
-POST /auth/signup  → create account (role defaults to "user")
+POST /auth/signup  → create account (role "admin" for ADMIN_EMAIL, otherwise "user")
 POST /auth/login   → returns JWT access token
 POST /auth/logout  → client should discard token (stateless JWT)
 GET  /auth/me      → who am I? (requires Bearer token)
@@ -13,7 +13,12 @@ from sqlalchemy.orm import Session
 from database import User, get_db
 from models import AuthResponse, LoginRequest, SignupRequest, UserOut
 from services.auth_dependencies import get_current_user
-from services.auth_service import authenticate_user, create_access_token, register_user
+from services.auth_service import (
+    authenticate_user,
+    create_access_token,
+    is_configured_admin,
+    register_user,
+)
 from services.activity_logger import record_activity
 from services.timezone_utils import format_timestamp_eastern
 
@@ -44,7 +49,8 @@ def _auth_response(user: User, db: Session) -> AuthResponse:
 @router.post("/signup", response_model=AuthResponse)
 def signup(body: SignupRequest, db: Session = Depends(get_db)) -> AuthResponse:
     """Register a new user and return a JWT so they are logged in immediately."""
-    user = register_user(db, body.email, body.password, role="user")
+    role = "admin" if is_configured_admin(body.email) else "user"
+    user = register_user(db, body.email, body.password, role=role)
     return _auth_response(user, db)
 
 
